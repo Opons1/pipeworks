@@ -11,6 +11,10 @@ local vector_subtract = vector.subtract
 local vector_copy = vector.copy
 local vector_zero = vector.zero
 
+local math_floor = math.floor
+local math_max = math.max
+local math_min = math.min
+
 pipeworks.luaentity = luaentity
 
 luaentity.registered_entities = {}
@@ -86,9 +90,9 @@ if use_real_entities then
 
 	local function get_blockpos(pos)
 		return {
-			x = math.floor(pos.x / 16),
-			y = math.floor(pos.y / 16),
-			z = math.floor(pos.z / 16)
+			x = math_floor(pos.x / 16),
+			y = math_floor(pos.y / 16),
+			z = math_floor(pos.z / 16)
 		}
 	end
 
@@ -428,35 +432,40 @@ function luaentity.on_activate(self, staticdata)
 end
 
 function luaentity.get_objects_inside_radius(pos, radius)
-	local objects = {}
-	local index = 1
-	local radius_squared = radius * radius
+    local objects = {}
+    local index = 1
+    local radius_squared = radius * radius
 
-	for _, entity in pairs(luaentity.entities) do
-		local p = entity:get_pos()
+    local px = pos.x
+    local py = pos.y
+    local pz = pos.z
 
-		local dx = pos.x - p.x
-		local dy = pos.y - p.y
-		local dz = pos.z - p.z
+    for _, entity in pairs(luaentity.entities) do
+        local p = entity._pos
 
-		if dx * dx + dy * dy + dz * dz <= radius_squared then
-			objects[index] = entity
-			index = index + 1
-		end
-	end
+        local dx = px - p.x
+        local dy = py - p.y
+        local dz = pz - p.z
 
-	return objects
+        if dx * dx + dy * dy + dz * dz <= radius_squared then
+            objects[index] = entity
+            index = index + 1
+        end
+    end
+
+    return objects
 end
+
 
 local move_entities_globalstep_part2 = function(dtime)
 	if not luaentity.entities then
 		luaentity.entities = read_entities()
 	end
 
+	local entities = luaentity.entities
 	local half_dt2 = 0.5 * dtime * dtime
 
-	for _, entity in pairs(luaentity.entities) do
-		
+	for _, entity in pairs(entities) do
 		local attached_entities = entity._attached_entities
 		local master = entity._attached_entities_master
 		local master_def = master and attached_entities[master]
@@ -465,35 +474,46 @@ local move_entities_globalstep_part2 = function(dtime)
 		local master_entity_pos = master_entity and master_entity:get_pos()
 
 		if master_entity_pos then
-			entity._pos = vector_subtract(
-				master_entity_pos,
-				master_def.offset
-			)
+			local offset = master_def.offset
+
+			local p = entity._pos
+
+			p.x = master_entity_pos.x - offset.x
+			p.y = master_entity_pos.y - offset.y
+			p.z = master_entity_pos.z - offset.z
 
 			entity._velocity = master_entity:get_velocity()
 			entity._acceleration = master_entity:get_acceleration()
 		else
-			entity._velocity = entity._velocity
-				or {x = 0, y = 0, z = 0}
+			local v = entity._velocity
+			if not v then
+				v = {x = 0, y = 0, z = 0}
+				entity._velocity = v
+			end
 
-			entity._acceleration = entity._acceleration
-				or {x = 0, y = 0, z = 0}
+			local a = entity._acceleration
+			if not a then
+				a = {x = 0, y = 0, z = 0}
+				entity._acceleration = a
+			end
 
 			local p = entity._pos
-			local v = entity._velocity
-			local a = entity._acceleration
 
-			entity._pos = {
-				x = p.x + v.x * dtime + a.x * half_dt2,
-				y = p.y + v.y * dtime + a.y * half_dt2,
-				z = p.z + v.z * dtime + a.z * half_dt2
-			}
+			local px = p.x
+			local py = p.y
+			local pz = p.z
 
-			entity._velocity = {
-				x = v.x + a.x * dtime,
-				y = v.y + a.y * dtime,
-				z = v.z + a.z * dtime
-			}
+			local vx = v.x
+			local vy = v.y
+			local vz = v.z
+
+			local ax = a.x
+			local ay = a.y
+			local az = a.z
+
+			p.x = px + vx * dtime + ax * half_dt2
+			p.y = py + vy * dtime + ay * half_dt2
+			p.z = pz + vz * dtime + az * half_dt2
 		end
 
 		if master and not master_entity_pos then
@@ -502,20 +522,12 @@ local move_entities_globalstep_part2 = function(dtime)
 			else
 				entity:_remove_attached(master)
 
-				if use_real_entities then
-					entity:_add_loaded()
-				end
-
 				local on_step = entity.on_step
 				if on_step then
 					on_step(entity, dtime)
 				end
 			end
 		else
-			if use_real_entities then
-				entity:_add_loaded()
-			end
-
 			local on_step = entity.on_step
 			if on_step then
 				on_step(entity, dtime)
@@ -523,6 +535,7 @@ local move_entities_globalstep_part2 = function(dtime)
 		end
 	end
 end
+
 
 -- dtime after which there is an update (or skip).
 local dtime_threshold = pipeworks.entity_update_interval
@@ -558,7 +571,7 @@ core.register_globalstep(function(dtime)
 
 	-- Tune the threshold so that the average interval is
 	-- pipeworks.entity_update_interval.
-	dtime_threshold = math.max(
+	dtime_threshold = math_max(
 		dtime_threshold +
 		(pipeworks.entity_update_interval - dtime_accum) / 10,
 		0
