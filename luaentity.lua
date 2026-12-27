@@ -1,6 +1,14 @@
 local max_entity_id = 1000000000000 -- If you need more, there's a problem with your code
 
 local luaentity = {}
+--localizing stuff
+local use_real_entities = pipeworks.use_real_entities
+
+local vector_add = vector.add
+local vector_subtract = vector.subtract
+local vector_copy = vector.copy
+local vector_zero = vector.zero
+
 pipeworks.luaentity = luaentity
 
 luaentity.registered_entities = {}
@@ -70,7 +78,7 @@ luaentity.entities_index = 0
 local move_entities_globalstep_part1
 local is_active
 
-if pipeworks.use_real_entities then
+if use_real_entities then
 	local active_blocks = {} -- These only contain active blocks near players (i.e., not forceloaded ones)
 
 	local function get_blockpos(pos)
@@ -144,7 +152,7 @@ local entitydef_default = {
 		local attach_to_def = self._attached_entities[attach_to]
 		attached_def.entity:set_attach(
 			attach_to_def.entity, "",
-			vector.subtract(attached_def.offset, attach_to_def.offset), -- todo: Does not work because is object space
+			vector_subtract(attached_def.offset, attach_to_def.offset), -- todo: Does not work because is object space
 			vector.new(0, 0, 0)
 		)
 	end,
@@ -157,7 +165,7 @@ local entitydef_default = {
 		if not def.entity then
 			return
 		end
-		def.entity:set_pos(vector.add(self._pos, def.offset))
+		def.entity:set_pos(vector_add(self._pos, def.offset))
 		def.entity:set_velocity(self._velocity)
 		def.entity:set_acceleration(self._acceleration)
 	end,
@@ -185,7 +193,7 @@ local entitydef_default = {
 		if entity.entity then
 			return
 		end
-		local entity_pos = vector.add(self._pos, entity.offset)
+		local entity_pos = vector_add(self._pos, entity.offset)
 		if not is_active(entity_pos) then
 			return
 		end
@@ -239,36 +247,36 @@ local entitydef_default = {
 		return self._id
 	end,
 	get_pos = function(self)
-		return vector.copy(self._pos)
+		return vector_copy(self._pos)
 	end,
 	set_pos = function(self, pos)
-		self._pos = vector.copy(pos)
+		self._pos = vector_copy(pos)
 		--for _, entity in pairs(self._attached_entities) do
 		--	if entity.entity then
-		--		entity.entity:set_pos(vector.add(self._pos, entity.offset))
+		--		entity.entity:set_pos(vector_add(self._pos, entity.offset))
 		--	end
 		--end
 		local master = self._attached_entities_master
 		if master then
 			local master_def = self._attached_entities[master]
-			master_def.entity:set_pos(vector.add(self._pos, master_def.offset))
+			master_def.entity:set_pos(vector_add(self._pos, master_def.offset))
 		end
 	end,
 	get_velocity = function(self)
-		return vector.copy(self._velocity)
+		return vector_copy(self._velocity)
 	end,
 	set_velocity = function(self, velocity)
-		self._velocity = vector.copy(velocity)
+		self._velocity = vector_copy(velocity)
 		local master = self._attached_entities_master
 		if master then
 			self._attached_entities[master].entity:set_velocity(self._velocity)
 		end
 	end,
 	get_acceleration = function(self)
-		return vector.copy(self._acceleration)
+		return vector_copy(self._acceleration)
 	end,
 	set_acceleration = function(self, acceleration)
-		self._acceleration = vector.copy(acceleration)
+		self._acceleration = vector_copy(acceleration)
 		local master = self._attached_entities_master
 		if master then
 			self._attached_entities[master].entity:set_acceleration(self._acceleration)
@@ -288,7 +296,7 @@ local entitydef_default = {
 		self._attached_entities[index] = {
 			name = name,
 			data = data,
-			offset = offset and vector.copy(offset) or vector.zero(),
+			offset = offset and vector_copy(offset) or vector_zero(),
 		}
 		self:_add_attached(index)
 		return index
@@ -313,7 +321,7 @@ end
 
 function luaentity.add_entity(pos, name)
 	if not luaentity.entities then
-		core.after(0, luaentity.add_entity, vector.copy(pos), name)
+		core.after(0, luaentity.add_entity, vector_copy(pos), name)
 		return
 	end
 	local index = luaentity.entities_index
@@ -328,7 +336,7 @@ function luaentity.add_entity(pos, name)
 	local entity = {
 		name = name,
 		_id = index,
-		_pos = vector.copy(pos),
+		_pos = vector_copy(pos),
 		_velocity = {x = 0, y = 0, z = 0},
 		_acceleration = {x = 0, y = 0, z = 0},
 		_attached_entities = {},
@@ -375,38 +383,53 @@ local move_entities_globalstep_part2 = function(dtime)
 	if not luaentity.entities then
 		luaentity.entities = read_entities()
 	end
+
+	local half_dt2 = 0.5 * dtime * dtime
+
 	for _, entity in pairs(luaentity.entities) do
 		local master = entity._attached_entities_master
 		local master_def = master and entity._attached_entities[master]
 		local master_entity = master_def and master_def.entity
 		local master_entity_pos = master_entity and master_entity:get_pos()
 		if master_entity_pos then
-			entity._pos = vector.subtract(master_entity_pos, master_def.offset)
+			entity._pos = vector_subtract(master_entity_pos, master_def.offset)
 			entity._velocity = master_entity:get_velocity()
 			entity._acceleration = master_entity:get_acceleration()
 		else
 			entity._velocity = entity._velocity or vector.new(0,0,0)
 			entity._acceleration = entity._acceleration or vector.new(0,0,0)
-			entity._pos = vector.add(vector.add(
-				entity._pos,
-				vector.multiply(entity._velocity, dtime)),
-				vector.multiply(entity._acceleration, 0.5 * dtime * dtime))
-			entity._velocity = vector.add(
-				entity._velocity,
-				vector.multiply(entity._acceleration, dtime))
+			local p = entity._pos
+			local v = entity._velocity
+			local a = entity._acceleration
+
+			entity._pos = {
+				x = p.x + v.x * dtime + a.x * half_dt2,
+				y = p.y + v.y * dtime + a.y * half_dt2,
+				z = p.z + v.z * dtime + a.z * half_dt2
+			}
+
+			entity._velocity = {
+				x = v.x + a.x * dtime,
+				y = v.y + a.y * dtime,
+				z = v.z + a.z * dtime
+			}
 		end
 		if master and not master_entity_pos then -- The entity has somehow been cleared
 			if pipeworks.delete_item_on_clearobject then
 				entity:remove()
 			else
 				entity:_remove_attached(master)
-				entity:_add_loaded()
+				if use_real_entities then
+					entity:_add_loaded()
+				end
 				if entity.on_step then
 					entity:on_step(dtime)
 				end
 			end
 		else
-			entity:_add_loaded()
+			if use_real_entities then
+				entity:_add_loaded()
+			end
 			if entity.on_step then
 				entity:on_step(dtime)
 			end
